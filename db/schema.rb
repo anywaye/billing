@@ -1,5 +1,17 @@
+# This file is auto-generated from the current state of the database. Instead
+# of editing this file, please use the migrations feature of Active Record to
+# incrementally modify your database, and then regenerate this schema definition.
+#
+# This file is the source Rails uses to define your schema when running `bin/rails
+# db:schema:load`. When creating a new database, `bin/rails db:schema:load` tends to
+# be faster and is potentially less error prone than running all of your
+# migrations from scratch. Old migrations may fail to apply correctly if those
+# migrations use external dependencies or application code.
+#
+# It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_10_20_092000) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_08_000000) do
+  # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
   create_table "ask_tokens_transactions", force: :cascade do |t|
@@ -29,7 +41,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_20_092000) do
 
   create_table "ask_tokens_wallets", force: :cascade do |t|
     t.string "owner_type", null: false
-    t.bigint "owner_id", null: false
+    t.string "owner_id", null: false
     t.bigint "balance", default: 0, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
@@ -65,6 +77,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_20_092000) do
     t.jsonb "metadata", default: {}, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "application_key"
+    t.index ["application_key"], name: "index_customers_on_application_key"
     t.index ["owner_type", "owner_id", "processor"], name: "index_customers_on_owner_type_and_owner_id_and_processor", unique: true
     t.index ["processor_customer_id"], name: "customers_processor_customer_id_idx", unique: true, where: "(processor_customer_id IS NOT NULL)"
     t.check_constraint "processor::text = 'stripe'::text", name: "customers_processor_known"
@@ -113,7 +127,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_20_092000) do
     t.index ["slug"], name: "index_plans_on_slug", unique: true
     t.check_constraint "NOT entitlements ? 'features'::text OR jsonb_typeof(entitlements -> 'features'::text) = 'array'::text", name: "plans_entitlements_features_is_array"
     t.check_constraint "NOT entitlements ? 'limits'::text OR jsonb_typeof(entitlements -> 'limits'::text) = 'object'::text", name: "plans_entitlements_limits_is_object"
-    t.check_constraint "\"interval\"::text = ANY (ARRAY['month'::character varying, 'year'::character varying, 'one_time'::character varying]::text[])", name: "plans_interval_known"
+    t.check_constraint "\"interval\"::text = ANY (ARRAY['month'::character varying::text, 'year'::character varying::text, 'one_time'::character varying::text])", name: "plans_interval_known"
     t.check_constraint "amount_cents >= 0", name: "plans_amount_cents_not_negative"
     t.check_constraint "jsonb_typeof(entitlements) = 'object'::text", name: "plans_entitlements_is_object"
     t.check_constraint "trial_days >= 0", name: "plans_trial_days_not_negative"

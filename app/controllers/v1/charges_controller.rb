@@ -116,7 +116,7 @@ module V1
       # The currency is spelled out beside it rather than assumed, because a bare
       # number on a receipt is ambiguous by construction.
       def formatted_amount(charge)
-        money = Billing::Money.new(charge.amount, charge.currency)
+        Billing::Money.new(charge.amount, charge.currency).to_s
       end
 
       def escape(value)
