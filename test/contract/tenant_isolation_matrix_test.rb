@@ -62,12 +62,23 @@ class TenantIsolationMatrixTest < ActiveSupport::TestCase
     [ "GET", "/v1/token_wallet/entries" ] => [ SCOPED, "pages the authenticated account's token ledger, resolved from current_account_id (the account scope, equivalent to for_account)" ],
     [ "POST", "/v1/token_wallet/grant" ] => [ SCOPED, "grants tokens to the authenticated account's wallet, resolved from current_account_id (the account scope, equivalent to for_account)" ],
     [ "POST", "/v1/token_wallet/deduct" ] => [ SCOPED, "deducts tokens from the authenticated account's wallet, resolved from current_account_id (the account scope, equivalent to for_account)" ],
-    [ "POST", "/v1/token_wallet/adjust" ] => [ SCOPED, "adjusts the authenticated account's token balance, resolved from current_account_id (the account scope, equivalent to for_account)" ]
+    [ "POST", "/v1/token_wallet/adjust" ] => [ SCOPED, "adjusts the authenticated account's token balance, resolved from current_account_id (the account scope, equivalent to for_account)" ],
+
+    [ "POST", "/v1/harness/usage_events" ] => [ SCOPED, "meters the wallet of the account in the token claim; the body's account_id must match current_account_id and another account is a 404 (the account scope, equivalent to for_account)" ]
   }.freeze
 
   NOT_ACCOUNT_SCOPED = {
     [ "POST", "/v1/webhooks/stripe" ] =>
-      "authenticates the processor by signature, not a anywaye client, and cannot grow a token check: `Webhooks::BaseController` does not inherit the concern"
+      "authenticates the processor by signature, not a anywaye client, and cannot grow a token check: `Webhooks::BaseController` does not inherit the concern",
+
+    [ "GET", "/v1/service/token_wallets/:owner_key" ] =>
+      "authenticates a platform service token and names an external owner_key, not an identity account; there is no account claim to scope by",
+    [ "POST", "/v1/service/token_wallets/:owner_key/grant" ] =>
+      "authenticates a platform service token and keys the wallet by an external owner_key, not an identity account",
+    [ "POST", "/v1/service/token_wallets/:owner_key/deduct" ] =>
+      "authenticates a platform service token and keys the wallet by an external owner_key, not an identity account",
+    [ "POST", "/v1/service/token_wallets/:owner_key/adjust" ] =>
+      "authenticates a platform service token and keys the wallet by an external owner_key, not an identity account"
   }.freeze
 
 
@@ -108,7 +119,7 @@ class TenantIsolationMatrixTest < ActiveSupport::TestCase
     scoped = ACCOUNT_SCOPED.select { |_operation, (verdict, _reason)| verdict == SCOPED }.keys
     catalogue = ACCOUNT_SCOPED.select { |_operation, (verdict, _reason)| verdict == CATALOGUE }.keys
 
-    assert_equal 20, scoped.size, "the scoped set is #{names(scoped)}"
+    assert_equal 21, scoped.size, "the scoped set is #{names(scoped)}"
     assert_equal 4, catalogue.size, "the catalogue set is #{names(catalogue)}"
     assert_empty scoped.grep(%r{/v1/plans}),
       "a plan operation is recorded as scoped. A plan has no `account_id` column, so there is " \

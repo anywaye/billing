@@ -82,6 +82,7 @@ class HttpSurfaceContractTest < ActiveSupport::TestCase
 
 
   OPERATION_IDS = %w[
+    adjustServiceTokenWallet
     adjustTokenWallet
     cancelSubscription
     changeSubscriptionPlan
@@ -90,14 +91,17 @@ class HttpSurfaceContractTest < ActiveSupport::TestCase
     createPaymentMethodUrl
     createPlan
     createSubscriptionCheckout
+    deductServiceTokens
     deductTokens
     getCharge
     getCustomer
     getPlan
+    getServiceTokenWallet
     getSubscription
     getSubscriptionEntitlements
     getTokenWallet
     getUpcomingInvoice
+    grantServiceTokens
     grantTokens
     listCharges
     listCustomers
@@ -105,6 +109,7 @@ class HttpSurfaceContractTest < ActiveSupport::TestCase
     listSubscriptions
     listTokenWalletEntries
     receiveStripeWebhook
+    recordHarnessUsageEvent
     updateCustomer
     updatePlan
   ].freeze
@@ -162,7 +167,7 @@ class HttpSurfaceContractTest < ActiveSupport::TestCase
   end
 
   test "the document's version moved, because the document did" do
-    assert_equal "2.5.1", document.fetch("info").fetch("version")
+    assert_equal "2.6.0", document.fetch("info").fetch("version")
   end
 
 

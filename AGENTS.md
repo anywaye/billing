@@ -311,9 +311,12 @@ repository.** No new dependency — the `stripe` gem was already here, for
   `Processor::PaddleClient` beside it plus its own webhook controller, not a gem
   that owns its schema. See `REPORT-billing-fake-client-01`.
 
-There are no invoices, no usage metering, no prepaid credit yet. Do not read
-their absence as something to fix in a side patch; those are later packets with
-their own briefs. The publisher loop is no longer one of the missing pieces.
+There are no invoices and no prepaid credit yet. Harness usage metering exists
+as one operation, `POST /v1/harness/usage_events`: an authenticated, idempotent
+integer wallet movement with a closed metric and effect vocabulary, and no
+price computed here. Do not read the remaining absences as something to fix in a
+side patch; those are later packets with their own briefs. The publisher loop is
+no longer one of the missing pieces.
 The `pay` gem is no longer one either.
 
 ## Layout

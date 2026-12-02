@@ -154,7 +154,11 @@ info:
   # unless the deployment enabled it, because a door that fabricates an
   # `active` subscription from a request body is a free-subscription door the
   # day it is reachable.
-  version: 2.5.1
+  # 2.6.0 is one additive operation, POST /v1/harness/usage_events. It meters
+  # hosted harness usage against the authenticated account's token wallet with a
+  # required, stable idempotency key; no existing operation, response or body
+  # shape moved, so this is a minor bump under the unchanged /v1 prefix.
+  version: 2.6.0
   description: >-
     Plans, customers, the subscription lifecycle, and one inbound
     payment-processor webhook for anywaye. This document describes every client
@@ -170,9 +174,10 @@ info:
     Not described here, and not missed. The health probes (/healthz, /readyz,
     /up) are infrastructure. The /404, /422, /500 and /503 pages are where the app
     lands when a request fails rather than operations a client calls. The
-    /rails/* routes are drawn by Rails engines. Prepaid credit, usage metering
-    and invoices are absent because they are not built yet — README, "Known
-    gaps".
+    /rails/* routes are drawn by Rails engines. Prepaid credit and invoices are
+    absent because they are not built yet — README, "Known gaps". Hosted
+    harness usage metering is the one metering operation here; it moves the
+    account's token wallet with no price computed by this service.
   contact:
     name: billing
     email: billing@anywaye.com
@@ -1244,6 +1249,238 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '503':
           $ref: '#/components/responses/CallerIdentityUnavailable'
+  /v1/harness/usage_events:
+    post:
+      tags: [tokens]
+      operationId: recordHarnessUsageEvent
+      summary: Record one hosted harness usage event against an account's token wallet
+      description: >-
+        The hosted harness reports machine minutes and model tokens here; billing
+        is the only authority that moves the wallet. The request is authenticated
+        with the same bearer token as every other /v1 operation and the wallet is
+        the token's account: the account_id in the body is required and must name
+        that same account, or the request is a 404 indistinguishable from an id
+        that names nothing. No price is computed here. quantity is an integer
+        number of wallet units that the caller has already decided, and billing
+        records it as-is: a credit grants it and a debit removes it, subject to
+        the wallet's available balance.
+
+        The event vocabulary is closed. metric is either machine_minutes or
+        model_tokens, and effect is either debit or credit; anything else is a
+        422 naming the field. quantity must be a positive JSON integer: a float
+        or a decimal string is refused rather than rounded, because money is
+        integer minor units on this surface.
+
+        Idempotency-Key is REQUIRED on this operation and must be exactly
+        harness:<run_id>:<event_id>, the stable key of this event. A replay with
+        the same key and the same body returns the original response with
+        Idempotency-Replayed: true and does not move the wallet again; the same
+        key with a different body is a 409 idempotency_key_reused. The key is
+        scoped to the caller's sub, so two accounts may use the same run and
+        event ids independently. The wallet write, the key and the response it
+        replays commit in one transaction, and the unique index on
+        idempotency_keys decides a concurrent replay.
+
+        No new billing.* outbox event is published by this operation. An inbound
+        usage event is a command to this service, not a statement about a
+        billing row, and core's event catalog has no usage type. The wallet's
+        ledger entry records the metric and the harness event id in its
+        metadata; that entry, not a new event type, is the durable record.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: >-
+            The stable key harness:<run_id>:<event_id>. It is required here,
+            unlike on the other POSTs: a usage event without one cannot be
+            metered exactly once.
+          schema:
+            type: string
+        - $ref: '#/components/parameters/TraceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HarnessUsageEvent'
+      responses:
+        '201':
+          description: The event was applied once and the wallet moved.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HarnessUsageEntry'
+        '200':
+          description: >-
+            A replay of an event this caller already sent. The wallet did not
+            move again and the body is the original one.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+            Idempotency-Replayed:
+              $ref: '#/components/headers/IdempotencyReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HarnessUsageEntry'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '503':
+          $ref: '#/components/responses/CallerIdentityUnavailable'
+  /v1/service/token_wallets/{owner_key}:
+    get:
+      tags: [tokens]
+      operationId: getServiceTokenWallet
+      summary: Read a platform service's token wallet
+      description: >-
+        The service-to-service metering surface. It authenticates the shared
+        platform service token and keys the wallet by an opaque, namespaced
+        owner_key chosen by the calling service; no identity account is involved.
+      parameters:
+        - name: owner_key
+          in: path
+          required: true
+          description: A namespaced owner key such as boax:org_123.
+          schema:
+            type: string
+        - $ref: '#/components/parameters/TraceId'
+      responses:
+        '200':
+          description: The owner key and its integer balance.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  owner_key:
+                    type: string
+                  balance:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/CallerIdentityUnavailable'
+  /v1/service/token_wallets/{owner_key}/grant:
+    post:
+      tags: [tokens]
+      operationId: grantServiceTokens
+      summary: Grant tokens to a platform service's wallet
+      description: >-
+        Adds an integer number of tokens to the named owner's wallet. This
+        surface authenticates a service token, not an identity principal.
+      parameters:
+        - name: owner_key
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/TraceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenMutation'
+      responses:
+        '201':
+          description: The granted ledger entry.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/CallerIdentityUnavailable'
+  /v1/service/token_wallets/{owner_key}/deduct:
+    post:
+      tags: [tokens]
+      operationId: deductServiceTokens
+      summary: Deduct tokens from a platform service's wallet
+      description: >-
+        Removes an integer number of tokens from the named owner's wallet. A
+        balance that cannot cover it is a 402 insufficient_tokens.
+      parameters:
+        - name: owner_key
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/TraceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenMutation'
+      responses:
+        '200':
+          description: The debit ledger entry.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/InsufficientTokens'
+        '503':
+          $ref: '#/components/responses/CallerIdentityUnavailable'
+  /v1/service/token_wallets/{owner_key}/adjust:
+    post:
+      tags: [tokens]
+      operationId: adjustServiceTokenWallet
+      summary: Set a platform service's wallet balance
+      description: >-
+        Adjusts the named owner's wallet to an exact integer balance and records
+        the delta as a ledger entry.
+      parameters:
+        - name: owner_key
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/TraceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenMutation'
+      responses:
+        '200':
+          description: The adjustment entry, or the unchanged balance.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/CallerIdentityUnavailable'
   /v1/webhooks/stripe:
     post:
       tags: [webhooks]
@@ -2274,6 +2511,84 @@ components:
                 type: string
               code:
                 type: string
+
+  HarnessUsageEvent:
+    type: object
+    additionalProperties: false
+    required: [account_id, run_id, event_id, metric, quantity, effect]
+    properties:
+      account_id:
+        type: string
+        format: uuid
+        description: The account whose wallet is metered. Must be the token's account.
+      run_id:
+        type: string
+        pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$'
+        description: Stable identifier of the harness run.
+      event_id:
+        type: string
+        pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$'
+        description: Stable identifier of the event within the run.
+      metric:
+        type: string
+        enum: [machine_minutes, model_tokens]
+        description: The closed vocabulary of metered harness usage. No price is attached.
+      quantity:
+        type: integer
+        minimum: 1
+        description: >-
+          Positive integer wallet units to move. A float or a decimal string is
+          refused; nothing is rounded and no conversion from minutes to tokens
+          happens here.
+      effect:
+        type: string
+        enum: [debit, credit]
+        description: Debit removes quantity from the wallet; credit grants it.
+  HarnessUsageEntry:
+    type: object
+    properties:
+      id:
+        type: string
+        format: uuid
+      account_id:
+        type: string
+        format: uuid
+      run_id:
+        type: string
+      event_id:
+        type: string
+      metric:
+        type: string
+        enum: [machine_minutes, model_tokens]
+      effect:
+        type: string
+        enum: [debit, credit]
+      quantity:
+        type: integer
+      kind:
+        type: string
+        enum: [debit, grant]
+      balance:
+        type: integer
+        description: The wallet balance after this event, in integer units.
+      idempotency_key:
+        type: string
+      created_at:
+        type: string
+        format: date-time
+  TokenMutation:
+    type: object
+    required: [amount, reason]
+    properties:
+      amount:
+        type: integer
+      reason:
+        type: string
+      expires_at:
+        type: string
+        format: date-time
+      metadata:
+        type: object
 
   responses:
     # --- the two authentication refusals, on every `/v1` operation --------------

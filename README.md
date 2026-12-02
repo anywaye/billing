@@ -143,6 +143,7 @@ coverage along with `money.rb`; see [Tests](#tests).
 | `POST /v1/subscriptions/:id/change_plan` | ask the processor to move it |
 | `GET /v1/subscriptions/:id/entitlements` | what the plan grants, right now |
 | `GET /v1/charges/:id` | the receipt for one charge, as HTML, scoped by the token's account |
+| `POST /v1/harness/usage_events` | one hosted harness usage event, metered once into the token account's wallet; requires `Idempotency-Key: harness:<run_id>:<event_id>` |
 
 The plans asymmetry is deliberate: a slug can be changed by the very request
 being made, and a mutable handle is not a safe thing to address a mutation by.

@@ -37,12 +37,23 @@ class TenantAccountEntryPointMatrixTest < ActiveSupport::TestCase
     [ "GET", "/v1/token_wallet/entries" ] => [ "list", "pages the authenticated account's token ledger via ask-tokens" ],
     [ "POST", "/v1/token_wallet/grant" ] => [ "write", "grants tokens to the authenticated account's wallet via ask-tokens" ],
     [ "POST", "/v1/token_wallet/deduct" ] => [ "write", "deducts tokens from the authenticated account's wallet via ask-tokens" ],
-    [ "POST", "/v1/token_wallet/adjust" ] => [ "update", "adjusts the authenticated account's token balance via ask-tokens" ]
+    [ "POST", "/v1/token_wallet/adjust" ] => [ "update", "adjusts the authenticated account's token balance via ask-tokens" ],
+
+    [ "POST", "/v1/harness/usage_events" ] => [ "write", "metering write to the token claim's wallet; the body's account_id must agree with current_account_id" ]
   }.freeze
 
   NOT_ACCOUNT_SCOPED_ROUTES = {
     [ "POST", "/v1/webhooks/stripe" ] =>
-      "authenticates the processor by signature, not a anywaye client, and must never grow a token check"
+      "authenticates the processor by signature, not a anywaye client, and must never grow a token check",
+
+    [ "GET", "/v1/service/token_wallets/:owner_key" ] =>
+      "authenticates the platform service token; owner_key is an external, namespaced wallet owner and there is no account claim to scope by",
+    [ "POST", "/v1/service/token_wallets/:owner_key/grant" ] =>
+      "authenticates the platform service token; the wallet belongs to an external owner_key, not an identity account",
+    [ "POST", "/v1/service/token_wallets/:owner_key/deduct" ] =>
+      "authenticates the platform service token; the wallet belongs to an external owner_key, not an identity account",
+    [ "POST", "/v1/service/token_wallets/:owner_key/adjust" ] =>
+      "authenticates the platform service token; the wallet belongs to an external owner_key, not an identity account"
   }.freeze
 
   DATA_ACCESSES = {
@@ -127,6 +138,12 @@ class TenantAccountEntryPointMatrixTest < ActiveSupport::TestCase
     "app/lib/identifiers.rb" => "the uuid shape in one place; it reads no model",
     "app/lib/money_params.rb" => "turns a request body into an amount; it reads no model",
     "app/models/account.rb" => "a non-persisted value object referencing an identity account; it reads no model",
+    "app/models/external_token_owner.rb" => "a non-persisted value object referencing an external wallet owner; it reads no model",
+    "app/lib/harness/usage_event.rb" => "validates the harness event's own fields and closed vocabulary; it reads no model",
+    "app/services/harness/usage_ingestion.rb" => "delegates ledger writes to ask-tokens and keys idempotency by the caller's principal; no direct model call in this file",
+    "app/controllers/v1/harness/usage_events_controller.rb" => "resolves the account from the verified token and hands the event to the ingestion service; no direct model call",
+    "app/controllers/v1/service/base_controller.rb" => "authenticates the platform service token and builds an external-owner wallet; no identity account and no direct model call",
+    "app/controllers/v1/service/token_wallets_controller.rb" => "delegates all data access to ask-tokens' ActiveRecord store; no direct model call in this file",
     "app/controllers/v1/token_wallets_controller.rb" => "delegates all data access to ask-tokens\' ActiveRecord store; no direct model call in this file",
     "app/lib/parameter_error.rb" => "the error a bad query parameter raises; it holds no query",
     "app/lib/problem.rb" => "the problem vocabulary, a frozen table of codes and no model access",
@@ -285,8 +302,8 @@ class TenantAccountEntryPointMatrixTest < ActiveSupport::TestCase
     assert_equal({ "read" => 24, "list" => 13, "write" => 9, "update" => 6, "delete" => 0 }, breakdown(self.class.accesses.map(&:kind)))
   end
 
-  test "there are 24 account-scoped routes, and the router serves exactly them plus the webhook" do
-    assert_equal 24, ACCOUNT_SCOPED_ROUTES.size
+  test "there are 25 account-scoped routes, and the router serves exactly them plus the webhook" do
+    assert_equal 25, ACCOUNT_SCOPED_ROUTES.size
     assert_equal served_routes.to_set,
                  (ACCOUNT_SCOPED_ROUTES.keys + NOT_ACCOUNT_SCOPED_ROUTES.keys).to_set
   end
@@ -302,13 +319,13 @@ class TenantAccountEntryPointMatrixTest < ActiveSupport::TestCase
       "these routes are excluded with no reason"
   end
 
-  test "the route breakdown is read 7, list 5, write 6, update 6, delete 0" do
-    assert_equal({ "read" => 7, "list" => 5, "write" => 6, "update" => 6, "delete" => 0 },
+  test "the route breakdown is read 7, list 5, write 7, update 6, delete 0" do
+    assert_equal({ "read" => 7, "list" => 5, "write" => 7, "update" => 6, "delete" => 0 },
                  breakdown(ACCOUNT_SCOPED_ROUTES.values.map(&:first)))
   end
 
   test "the two layers are counted separately, because a route and the method that serves it overlap" do
-    assert_equal 24, ACCOUNT_SCOPED_ROUTES.size
+    assert_equal 25, ACCOUNT_SCOPED_ROUTES.size
     assert_equal 52, self.class.accesses.size
     refute_equal ACCOUNT_SCOPED_ROUTES.size, self.class.accesses.size,
       "the two layers have converged, which means one of them is counting the other's rows"

@@ -34,9 +34,11 @@ Rails.application.routes.draw do
     post "token_wallet/grant", to: "token_wallets#grant"
     post "token_wallet/deduct", to: "token_wallets#deduct"
     post "token_wallet/adjust", to: "token_wallets#adjust"
+
+    post "harness/usage_events", to: "harness/usage_events#create"
   end
 
-  scope "/v1/service", module: :service do
+  scope "/v1/service", module: "v1/service" do
     get "token_wallets/:owner_key", to: "token_wallets#show"
     post "token_wallets/:owner_key/grant", to: "token_wallets#grant"
     post "token_wallets/:owner_key/deduct", to: "token_wallets#deduct"

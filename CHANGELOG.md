@@ -8,6 +8,24 @@ All notable changes to billing are recorded here. The format follows
 
 ### Added
 
+- **Harness usage metering, with an account-scoped, exactly-once event** (2026-12-02).
+  `POST /v1/harness/usage_events` accepts one usage event for the token's
+  account (`account_id`, `run_id`, `event_id`, `metric`, `quantity`,
+  `effect`) and moves that account's ask-tokens wallet by an integer quantity:
+  `debit` removes it, `credit` grants it. `metric` is closed to
+  `machine_minutes` and `model_tokens` and `effect` to `debit` and
+  `credit`; a float, a decimal string or an unknown vocabulary value is a 422
+  naming the field. No price or conversion is computed here — the caller states
+  integer wallet units. `Idempotency-Key` is required and must equal
+  `harness:<run_id>:<event_id>`. The wallet write, the idempotency record and
+  the replay body are one transaction, and the unique index on
+  `idempotency_keys` decides a concurrent replay; a replay returns the original
+  body with `Idempotency-Replayed: true`, and the same key with a different body
+  is a 409. A body whose `account_id` is not the token's account is a 404. No
+  new billing event type is published: the ledger entry carries the metric and
+  harness event id in metadata, and core's catalog has no usage type. The exact
+  request, response and event vocabulary are in `openapi/v1.yaml` (2.6.0).
+
 - **The account boundary, enforced by Postgres as well as by Ruby** (2026-10-16,
   branch `worker/billing-rls-tenancy`). Until now scoping was a property of the
   query — `scope :for_account` on `Customer`, `Subscription` and `Charge` — so one
