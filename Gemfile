@@ -28,7 +28,7 @@ gem "anywaye", path: "vendor/anywaye"
 gem "ask-tokens", "~> 0.3.0"
 gem "ask-tokens-rails", "~> 0.5.3"
 
-gem "nats-pure", "~> 2.7"
+gem "nats-pure", "~> 2.8"
 
 gem "jwt", "~> 3.3"
 
